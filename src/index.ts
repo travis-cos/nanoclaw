@@ -72,6 +72,24 @@ let messageLoopRunning = false;
 const channels: Channel[] = [];
 const queue = new GroupQueue();
 
+// Output observer — allows the API channel (and other subsystems) to observe
+// agent output, typing indicators, and completion events for any group.
+export type OutputEvent = 'output' | 'typing_start' | 'typing_stop' | 'done' | 'error';
+export type OutputObserver = (groupJid: string, text: string, event: OutputEvent) => void;
+const outputObservers: OutputObserver[] = [];
+export function addOutputObserver(fn: OutputObserver): void { outputObservers.push(fn); }
+export function removeOutputObserver(fn: OutputObserver): void {
+  const i = outputObservers.indexOf(fn);
+  if (i >= 0) outputObservers.splice(i, 1);
+}
+function notifyObservers(groupJid: string, text: string, event: OutputEvent): void {
+  for (const obs of outputObservers) {
+    try { obs(groupJid, text, event); } catch (e) {
+      logger.error({ err: e }, 'Output observer error');
+    }
+  }
+}
+
 function loadState(): void {
   lastTimestamp = getRouterState('last_timestamp') || '';
   const agentTs = getRouterState('last_agent_timestamp');
@@ -208,6 +226,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   };
 
   await channel.setTyping?.(chatJid, true);
+  notifyObservers(chatJid, '', 'typing_start');
   let hadError = false;
   let outputSentToUser = false;
 
@@ -223,6 +242,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
       logger.info({ group: group.name }, `Agent output: ${raw.length} chars`);
       if (text) {
         await channel.sendMessage(chatJid, text);
+        notifyObservers(chatJid, text, 'output');
         outputSentToUser = true;
       }
       // Only reset idle timer on actual results, not session-update markers (result: null)
@@ -230,15 +250,18 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     }
 
     if (result.status === 'success') {
+      notifyObservers(chatJid, '', 'done');
       queue.notifyIdle(chatJid);
     }
 
     if (result.status === 'error') {
+      notifyObservers(chatJid, result.error || 'Unknown error', 'error');
       hadError = true;
     }
   });
 
   await channel.setTyping?.(chatJid, false);
+  notifyObservers(chatJid, '', 'typing_stop');
   if (idleTimer) clearTimeout(idleTimer);
 
   if (output === 'error' || hadError) {
@@ -610,7 +633,10 @@ async function main(): Promise<void> {
         return;
       }
       const text = formatOutbound(rawText);
-      if (text) await channel.sendMessage(jid, text);
+      if (text) {
+        await channel.sendMessage(jid, text);
+        notifyObservers(jid, text, 'output');
+      }
     },
   });
   startIpcWatcher({

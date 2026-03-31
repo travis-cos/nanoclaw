@@ -67,6 +67,10 @@ export const TRIGGER_PATTERN = new RegExp(
   'i',
 );
 
+// HTTP API + WebSocket server
+export const API_PORT = parseInt(process.env.API_PORT || '3002', 10);
+export const API_CORS_ORIGIN = process.env.API_CORS_ORIGIN || '*';
+
 // Timezone for scheduled tasks (cron expressions, etc.)
 // Uses system timezone by default
 export const TIMEZONE =
