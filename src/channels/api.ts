@@ -100,7 +100,10 @@ class RateLimiter {
     }
     // Refill
     const elapsed = (now - bucket.lastRefill) / 1000;
-    bucket.tokens = Math.min(this.maxTokens, bucket.tokens + elapsed * this.refillRate);
+    bucket.tokens = Math.min(
+      this.maxTokens,
+      bucket.tokens + elapsed * this.refillRate,
+    );
     bucket.lastRefill = now;
     if (bucket.tokens < 1) return false;
     bucket.tokens -= 1;
@@ -131,7 +134,7 @@ export class ApiChannel implements Channel {
   private apiKey: string;
   private opts: ChannelOpts;
   private restLimiter = new RateLimiter(60, 1); // 60 req/min
-  private wsLimiter = new RateLimiter(30, 0.5); // 30 msg/min
+  private wsLimiter = new RateLimiter(60, 1); // 60 msg/min
 
   constructor(opts: ChannelOpts, apiKey: string) {
     this.opts = opts;
@@ -146,7 +149,10 @@ export class ApiChannel implements Channel {
 
     // Handle WebSocket upgrade manually for auth
     server.on('upgrade', (req, socket, head) => {
-      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      const url = new URL(
+        req.url || '/',
+        `http://${req.headers.host || 'localhost'}`,
+      );
 
       if (url.pathname !== '/ws') {
         socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
@@ -190,7 +196,12 @@ export class ApiChannel implements Channel {
       let msg: object;
       switch (event) {
         case 'output':
-          msg = { type: 'agent_output', groupJid, text, timestamp: new Date().toISOString() };
+          msg = {
+            type: 'agent_output',
+            groupJid,
+            text,
+            timestamp: new Date().toISOString(),
+          };
           break;
         case 'done':
           msg = { type: 'agent_done', groupJid };
@@ -268,14 +279,24 @@ export class ApiChannel implements Channel {
   // HTTP handling
   // -------------------------------------------------------------------------
 
-  private handleHttp(req: http.IncomingMessage, res: http.ServerResponse): void {
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  private handleHttp(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): void {
+    const url = new URL(
+      req.url || '/',
+      `http://${req.headers.host || 'localhost'}`,
+    );
     const method = req.method || 'GET';
     const path = url.pathname;
 
     // CORS headers on every response
     this.setCors(res);
-    if (method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    if (method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
 
     // Health — no auth required
     if (method === 'GET' && path === '/health') {
@@ -308,7 +329,11 @@ export class ApiChannel implements Channel {
       // GET /api/groups/:jid/messages — jid is URL-encoded
       const messagesMatch = path.match(/^\/api\/groups\/([^/]+)\/messages$/);
       if (method === 'GET' && messagesMatch) {
-        return this.handleGetMessages(decodeURIComponent(messagesMatch[1]), url, res);
+        return this.handleGetMessages(
+          decodeURIComponent(messagesMatch[1]),
+          url,
+          res,
+        );
       }
       if (method === 'POST' && path === '/api/messages') {
         return this.handleSendMessage(req, res);
@@ -344,48 +369,65 @@ export class ApiChannel implements Channel {
     this.json(res, 200, result);
   }
 
-  private handleGetMessages(jid: string, url: URL, res: http.ServerResponse): void {
+  private handleGetMessages(
+    jid: string,
+    url: URL,
+    res: http.ServerResponse,
+  ): void {
     const groups = getAllRegisteredGroups();
     if (!groups[jid]) {
       this.json(res, 404, { error: 'Group not found' });
       return;
     }
     const since = url.searchParams.get('since') || '';
-    const limit = Math.min(parseInt(url.searchParams.get('limit') || '100', 10) || 100, 500);
+    const limit = Math.min(
+      parseInt(url.searchParams.get('limit') || '100', 10) || 100,
+      500,
+    );
     const messages = getMessagesSince(jid, since, '', limit);
     this.json(res, 200, messages);
   }
 
-  private handleSendMessage(req: http.IncomingMessage, res: http.ServerResponse): void {
-    this.readBody(req, (body) => {
-      const parsed = SendMessageSchema.safeParse(body);
-      if (!parsed.success) {
-        this.json(res, 400, { error: 'Validation failed', details: parsed.error.issues });
-        return;
-      }
-      const { groupJid, content, senderName } = parsed.data;
+  private handleSendMessage(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): void {
+    this.readBody(
+      req,
+      (body) => {
+        const parsed = SendMessageSchema.safeParse(body);
+        if (!parsed.success) {
+          this.json(res, 400, {
+            error: 'Validation failed',
+            details: parsed.error.issues,
+          });
+          return;
+        }
+        const { groupJid, content, senderName } = parsed.data;
 
-      const groups = getAllRegisteredGroups();
-      if (!groups[groupJid]) {
-        this.json(res, 404, { error: 'Group not found' });
-        return;
-      }
+        const groups = getAllRegisteredGroups();
+        if (!groups[groupJid]) {
+          this.json(res, 404, { error: 'Group not found' });
+          return;
+        }
 
-      const msgId = `api-${crypto.randomUUID()}`;
-      const msg: NewMessage = {
-        id: msgId,
-        chat_jid: groupJid,
-        sender: 'api-user',
-        sender_name: senderName || 'API',
-        content,
-        timestamp: new Date().toISOString(),
-        is_from_me: false,
-        is_bot_message: false,
-      };
+        const msgId = `api-${crypto.randomUUID()}`;
+        const msg: NewMessage = {
+          id: msgId,
+          chat_jid: groupJid,
+          sender: 'api-user',
+          sender_name: senderName || 'API',
+          content,
+          timestamp: new Date().toISOString(),
+          is_from_me: false,
+          is_bot_message: false,
+        };
 
-      this.opts.onMessage(groupJid, msg);
-      this.json(res, 202, { messageId: msgId, status: 'queued' });
-    }, res);
+        this.opts.onMessage(groupJid, msg);
+        this.json(res, 202, { messageId: msgId, status: 'queued' });
+      },
+      res,
+    );
   }
 
   private handleListTasks(url: URL, res: http.ServerResponse): void {
@@ -394,65 +436,94 @@ export class ApiChannel implements Channel {
     this.json(res, 200, tasks);
   }
 
-  private handleCreateTask(req: http.IncomingMessage, res: http.ServerResponse): void {
-    this.readBody(req, (body) => {
-      const parsed = CreateTaskSchema.safeParse(body);
-      if (!parsed.success) {
-        this.json(res, 400, { error: 'Validation failed', details: parsed.error.issues });
-        return;
-      }
-      const { groupJid, prompt, schedule_type, schedule_value, context_mode, model } = parsed.data;
+  private handleCreateTask(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): void {
+    this.readBody(
+      req,
+      (body) => {
+        const parsed = CreateTaskSchema.safeParse(body);
+        if (!parsed.success) {
+          this.json(res, 400, {
+            error: 'Validation failed',
+            details: parsed.error.issues,
+          });
+          return;
+        }
+        const {
+          groupJid,
+          prompt,
+          schedule_type,
+          schedule_value,
+          context_mode,
+          model,
+        } = parsed.data;
 
-      const groups = getAllRegisteredGroups();
-      if (!groups[groupJid]) {
-        this.json(res, 404, { error: 'Group not found' });
-        return;
-      }
-      const group = groups[groupJid];
+        const groups = getAllRegisteredGroups();
+        if (!groups[groupJid]) {
+          this.json(res, 404, { error: 'Group not found' });
+          return;
+        }
+        const group = groups[groupJid];
 
-      const taskId = crypto.randomUUID();
-      const now = new Date().toISOString();
+        const taskId = crypto.randomUUID();
+        const now = new Date().toISOString();
 
-      createTask({
-        id: taskId,
-        group_folder: group.folder,
-        chat_jid: groupJid,
-        prompt,
-        schedule_type,
-        schedule_value,
-        context_mode: context_mode || 'isolated',
-        next_run: now,
-        status: 'active',
-        created_at: now,
-        model,
-      });
+        createTask({
+          id: taskId,
+          group_folder: group.folder,
+          chat_jid: groupJid,
+          prompt,
+          schedule_type,
+          schedule_value,
+          context_mode: context_mode || 'isolated',
+          next_run: now,
+          status: 'active',
+          created_at: now,
+          model,
+        });
 
-      this.json(res, 201, { taskId, status: 'created' });
-    }, res);
+        this.json(res, 201, { taskId, status: 'created' });
+      },
+      res,
+    );
   }
 
-  private handleUpdateTask(taskId: string, req: http.IncomingMessage, res: http.ServerResponse): void {
-    this.readBody(req, (body) => {
-      const parsed = UpdateTaskSchema.safeParse(body);
-      if (!parsed.success) {
-        this.json(res, 400, { error: 'Validation failed', details: parsed.error.issues });
-        return;
-      }
+  private handleUpdateTask(
+    taskId: string,
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): void {
+    this.readBody(
+      req,
+      (body) => {
+        const parsed = UpdateTaskSchema.safeParse(body);
+        if (!parsed.success) {
+          this.json(res, 400, {
+            error: 'Validation failed',
+            details: parsed.error.issues,
+          });
+          return;
+        }
 
-      const task = getTaskById(taskId);
-      if (!task) {
-        this.json(res, 404, { error: 'Task not found' });
-        return;
-      }
+        const task = getTaskById(taskId);
+        if (!task) {
+          this.json(res, 404, { error: 'Task not found' });
+          return;
+        }
 
-      const updates: Record<string, string> = {};
-      if (parsed.data.prompt) updates.prompt = parsed.data.prompt;
-      if (parsed.data.schedule_value) updates.schedule_value = parsed.data.schedule_value;
-      if (parsed.data.status) updates.status = parsed.data.status;
-      updateTask(taskId, updates);
+        const updates: Record<string, string> = {};
+        if (parsed.data.prompt) updates.prompt = parsed.data.prompt;
+        if (parsed.data.schedule_value)
+          updates.schedule_value = parsed.data.schedule_value;
+        if (parsed.data.status) updates.status = parsed.data.status;
+        updateTask(taskId, updates);
 
-      this.json(res, 200, { taskId, status: 'updated' });
-    }, res);
+        this.json(res, 200, { taskId, status: 'updated' });
+      },
+      res,
+    );
   }
 
   private handleDeleteTask(taskId: string, res: http.ServerResponse): void {
@@ -474,7 +545,9 @@ export class ApiChannel implements Channel {
     this.clients.set(ws, state);
     logger.info({ clients: this.clients.size }, 'WS client connected');
 
-    ws.on('pong', () => { state.alive = true; });
+    ws.on('pong', () => {
+      state.alive = true;
+    });
 
     ws.on('message', (raw) => {
       let data: unknown;
@@ -487,7 +560,11 @@ export class ApiChannel implements Channel {
 
       const parsed = WsMessageSchema.safeParse(data);
       if (!parsed.success) {
-        this.wsSend(ws, { type: 'error', message: 'Invalid message', details: parsed.error.issues });
+        this.wsSend(ws, {
+          type: 'error',
+          message: 'Invalid message',
+          details: parsed.error.issues,
+        });
         return;
       }
 
@@ -500,7 +577,10 @@ export class ApiChannel implements Channel {
         case 'subscribe': {
           const groups = getAllRegisteredGroups();
           if (!groups[msg.groupJid]) {
-            this.wsSend(ws, { type: 'error', message: `Unknown group: ${msg.groupJid}` });
+            this.wsSend(ws, {
+              type: 'error',
+              message: `Unknown group: ${msg.groupJid}`,
+            });
             return;
           }
           state.subscribedGroups.add(msg.groupJid);
@@ -520,8 +600,9 @@ export class ApiChannel implements Channel {
 
         case 'send_message': {
           // Rate limit WS sends
-          const ip = (ws as unknown as { _socket?: { remoteAddress?: string } })
-            ._socket?.remoteAddress || '127.0.0.1';
+          const ip =
+            (ws as unknown as { _socket?: { remoteAddress?: string } })._socket
+              ?.remoteAddress || '127.0.0.1';
           if (!this.wsLimiter.consume(ip.replace('::ffff:', ''))) {
             this.wsSend(ws, { type: 'error', message: 'Rate limit exceeded' });
             return;
@@ -529,7 +610,10 @@ export class ApiChannel implements Channel {
 
           const groups = getAllRegisteredGroups();
           if (!groups[msg.groupJid]) {
-            this.wsSend(ws, { type: 'error', message: `Unknown group: ${msg.groupJid}` });
+            this.wsSend(ws, {
+              type: 'error',
+              message: `Unknown group: ${msg.groupJid}`,
+            });
             return;
           }
 
@@ -545,7 +629,11 @@ export class ApiChannel implements Channel {
             is_bot_message: false,
           };
           this.opts.onMessage(msg.groupJid, newMsg);
-          this.wsSend(ws, { type: 'message_queued', groupJid: msg.groupJid, messageId: msgId });
+          this.wsSend(ws, {
+            type: 'message_queued',
+            groupJid: msg.groupJid,
+            messageId: msgId,
+          });
           break;
         }
       }
@@ -592,8 +680,14 @@ export class ApiChannel implements Channel {
 
   private setCors(res: http.ServerResponse): void {
     res.setHeader('Access-Control-Allow-Origin', API_CORS_ORIGIN);
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader(
+      'Access-Control-Allow-Methods',
+      'GET, POST, PATCH, DELETE, OPTIONS',
+    );
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Authorization, Content-Type',
+    );
     res.setHeader('Access-Control-Max-Age', '86400');
   }
 

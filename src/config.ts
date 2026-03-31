@@ -6,7 +6,7 @@ import { readEnvFile } from './env.js';
 // Read config values from .env (falls back to process.env).
 // Secrets (API keys, tokens) are NOT read here — they are loaded only
 // by the credential proxy (credential-proxy.ts), never exposed to containers.
-const envConfig = readEnvFile(['ASSISTANT_NAME', 'ASSISTANT_HAS_OWN_NUMBER']);
+const envConfig = readEnvFile(['ASSISTANT_NAME', 'ASSISTANT_HAS_OWN_NUMBER', 'API_PORT']);
 
 export const ASSISTANT_NAME =
   process.env.ASSISTANT_NAME || envConfig.ASSISTANT_NAME || 'Andy';
@@ -68,7 +68,7 @@ export const TRIGGER_PATTERN = new RegExp(
 );
 
 // HTTP API + WebSocket server
-export const API_PORT = parseInt(process.env.API_PORT || '3002', 10);
+export const API_PORT = parseInt(process.env.API_PORT || envConfig.API_PORT || '3002', 10);
 export const API_CORS_ORIGIN = process.env.API_CORS_ORIGIN || '*';
 
 // Timezone for scheduled tasks (cron expressions, etc.)
