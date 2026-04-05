@@ -74,17 +74,34 @@ const queue = new GroupQueue();
 
 // Output observer — allows the API channel (and other subsystems) to observe
 // agent output, typing indicators, and completion events for any group.
-export type OutputEvent = 'output' | 'typing_start' | 'typing_stop' | 'done' | 'error';
-export type OutputObserver = (groupJid: string, text: string, event: OutputEvent) => void;
+export type OutputEvent =
+  | 'output'
+  | 'typing_start'
+  | 'typing_stop'
+  | 'done'
+  | 'error';
+export type OutputObserver = (
+  groupJid: string,
+  text: string,
+  event: OutputEvent,
+) => void;
 const outputObservers: OutputObserver[] = [];
-export function addOutputObserver(fn: OutputObserver): void { outputObservers.push(fn); }
+export function addOutputObserver(fn: OutputObserver): void {
+  outputObservers.push(fn);
+}
 export function removeOutputObserver(fn: OutputObserver): void {
   const i = outputObservers.indexOf(fn);
   if (i >= 0) outputObservers.splice(i, 1);
 }
-function notifyObservers(groupJid: string, text: string, event: OutputEvent): void {
+function notifyObservers(
+  groupJid: string,
+  text: string,
+  event: OutputEvent,
+): void {
   for (const obs of outputObservers) {
-    try { obs(groupJid, text, event); } catch (e) {
+    try {
+      obs(groupJid, text, event);
+    } catch (e) {
       logger.error({ err: e }, 'Output observer error');
     }
   }

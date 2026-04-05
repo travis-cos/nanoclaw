@@ -15,7 +15,7 @@ vi.mock('../logger.js', () => ({
 }));
 
 // Mock env — vi.hoisted ensures the variable exists before vi.mock runs
-const mockEnv = vi.hoisted(() => ({} as Record<string, string>));
+const mockEnv = vi.hoisted(() => ({}) as Record<string, string>);
 vi.mock('../env.js', () => ({
   readEnvFile: vi.fn(() => ({ ...mockEnv })),
 }));
@@ -27,7 +27,16 @@ vi.mock('../config.js', () => ({
 }));
 
 // Mock db functions
-const mockGroups: Record<string, { name: string; folder: string; trigger: string; added_at: string; isMain?: boolean }> = {};
+const mockGroups: Record<
+  string,
+  {
+    name: string;
+    folder: string;
+    trigger: string;
+    added_at: string;
+    isMain?: boolean;
+  }
+> = {};
 const mockMessages: unknown[] = [];
 const mockTasks: unknown[] = [];
 
@@ -43,7 +52,9 @@ vi.mock('../db.js', () => ({
 }));
 
 // Mock index.ts observer functions
-const registeredObservers: Array<(jid: string, text: string, event: string) => void> = [];
+const registeredObservers: Array<
+  (jid: string, text: string, event: string) => void
+> = [];
 vi.mock('../index.js', () => ({
   addOutputObserver: vi.fn((fn: any) => registeredObservers.push(fn)),
   removeOutputObserver: vi.fn((fn: any) => {
@@ -60,19 +71,26 @@ function makeRequest(
   port: number,
   options: http.RequestOptions,
   body?: string,
-): Promise<{ statusCode: number; body: string; headers: http.IncomingHttpHeaders }> {
+): Promise<{
+  statusCode: number;
+  body: string;
+  headers: http.IncomingHttpHeaders;
+}> {
   return new Promise((resolve, reject) => {
-    const req = http.request({ ...options, hostname: '127.0.0.1', port }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on('data', (c) => chunks.push(c));
-      res.on('end', () => {
-        resolve({
-          statusCode: res.statusCode!,
-          body: Buffer.concat(chunks).toString(),
-          headers: res.headers,
+    const req = http.request(
+      { ...options, hostname: '127.0.0.1', port },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          resolve({
+            statusCode: res.statusCode!,
+            body: Buffer.concat(chunks).toString(),
+            headers: res.headers,
+          });
         });
-      });
-    });
+      },
+    );
     req.on('error', reject);
     if (body) req.write(body);
     req.end();
@@ -104,7 +122,9 @@ describe('ApiChannel', () => {
   const capturedMessages: Array<{ jid: string; msg: any }> = [];
 
   const opts = {
-    onMessage: vi.fn((jid: string, msg: any) => capturedMessages.push({ jid, msg })),
+    onMessage: vi.fn((jid: string, msg: any) =>
+      capturedMessages.push({ jid, msg }),
+    ),
     onChatMetadata: vi.fn(),
     registeredGroups: () => ({ ...mockGroups }),
   };
@@ -193,7 +213,10 @@ describe('ApiChannel', () => {
   // -----------------------------------------------------------------------
 
   it('responds to OPTIONS with CORS headers', async () => {
-    const res = await makeRequest(port, { method: 'OPTIONS', path: '/api/groups' });
+    const res = await makeRequest(port, {
+      method: 'OPTIONS',
+      path: '/api/groups',
+    });
     expect(res.statusCode).toBe(204);
     expect(res.headers['access-control-allow-origin']).toBe('*');
     expect(res.headers['access-control-allow-methods']).toContain('POST');
@@ -403,11 +426,13 @@ describe('ApiChannel', () => {
   it('WS send_message queues a message', async () => {
     const ws = await connectWs(port);
 
-    ws.send(JSON.stringify({
-      type: 'send_message',
-      groupJid: 'tg:123',
-      content: 'WS message',
-    }));
+    ws.send(
+      JSON.stringify({
+        type: 'send_message',
+        groupJid: 'tg:123',
+        content: 'WS message',
+      }),
+    );
 
     const ack = await waitForMessage(ws);
     expect(ack.type).toBe('message_queued');
@@ -421,11 +446,13 @@ describe('ApiChannel', () => {
   it('WS send_message rejects unknown group', async () => {
     const ws = await connectWs(port);
 
-    ws.send(JSON.stringify({
-      type: 'send_message',
-      groupJid: 'tg:999',
-      content: 'Should fail',
-    }));
+    ws.send(
+      JSON.stringify({
+        type: 'send_message',
+        groupJid: 'tg:999',
+        content: 'Should fail',
+      }),
+    );
 
     const errMsg = await waitForMessage(ws);
     expect(errMsg.type).toBe('error');
