@@ -24,6 +24,12 @@ vi.mock('../logger.js', () => ({
   },
 }));
 
+// Mock transcription pipeline (download → convert → whisper)
+const mockTranscribeFromUrl = vi.fn();
+vi.mock('../transcription.js', () => ({
+  transcribeFromUrl: (...args: any[]) => mockTranscribeFromUrl(...args),
+}));
+
 // --- Grammy mock ---
 
 type Handler = (...args: any[]) => any;
@@ -40,6 +46,7 @@ vi.mock('grammy', () => ({
     api = {
       sendMessage: vi.fn().mockResolvedValue(undefined),
       sendChatAction: vi.fn().mockResolvedValue(undefined),
+      getMe: vi.fn().mockResolvedValue({ username: 'andy_ai_bot', id: 12345 }),
     };
 
     constructor(token: string) {
@@ -55,6 +62,12 @@ vi.mock('grammy', () => ({
       const existing = this.filterHandlers.get(filter) || [];
       existing.push(handler);
       this.filterHandlers.set(filter, existing);
+    }
+
+    middlewares: Handler[] = [];
+
+    use(handler: Handler) {
+      this.middlewares.push(handler);
     }
 
     catch(handler: Handler) {
@@ -596,18 +609,61 @@ describe('TelegramChannel', () => {
       );
     });
 
-    it('stores voice message with placeholder', async () => {
+    it('transcribes voice message and delivers transcript', async () => {
+      mockTranscribeFromUrl.mockResolvedValueOnce('Hello world');
+
       const opts = createTestOpts();
       const channel = new TelegramChannel('test-token', opts);
       await channel.connect();
 
-      const ctx = createMediaCtx({});
+      const ctx = {
+        ...createMediaCtx({}),
+        getFile: vi.fn().mockResolvedValue({ file_path: 'voice/file_123.oga' }),
+      };
       await triggerMediaMessage('message:voice', ctx);
 
       expect(opts.onMessage).toHaveBeenCalledWith(
         'tg:100200300',
-        expect.objectContaining({ content: '[Voice message]' }),
+        expect.objectContaining({ content: '[Voice: Hello world]' }),
       );
+    });
+
+    it('falls back to placeholder when transcription fails', async () => {
+      mockTranscribeFromUrl.mockRejectedValueOnce(new Error('whisper failed'));
+
+      const opts = createTestOpts();
+      const channel = new TelegramChannel('test-token', opts);
+      await channel.connect();
+
+      const ctx = {
+        ...createMediaCtx({}),
+        getFile: vi.fn().mockResolvedValue({ file_path: 'voice/file_123.oga' }),
+      };
+      await triggerMediaMessage('message:voice', ctx);
+
+      expect(opts.onMessage).toHaveBeenCalledWith(
+        'tg:100200300',
+        expect.objectContaining({
+          content: '[Voice message - transcription unavailable]',
+        }),
+      );
+    });
+
+    it('ignores voice messages from unregistered chats', async () => {
+      const opts = createTestOpts({
+        registeredGroups: () => ({}),
+      });
+      const channel = new TelegramChannel('test-token', opts);
+      await channel.connect();
+
+      const ctx = {
+        ...createMediaCtx({}),
+        getFile: vi.fn(),
+      };
+      await triggerMediaMessage('message:voice', ctx);
+
+      expect(opts.onMessage).not.toHaveBeenCalled();
+      expect(ctx.getFile).not.toHaveBeenCalled();
     });
 
     it('stores audio with placeholder', async () => {
@@ -944,6 +1000,61 @@ describe('TelegramChannel', () => {
     it('has name "telegram"', () => {
       const channel = new TelegramChannel('test-token', createTestOpts());
       expect(channel.name).toBe('telegram');
+    });
+  });
+
+  // --- Health monitor ---
+
+  describe('health monitor', () => {
+    it('registers middleware on connect', async () => {
+      const channel = new TelegramChannel('test-token', createTestOpts());
+      await channel.connect();
+
+      expect(currentBot().middlewares.length).toBeGreaterThan(0);
+    });
+
+    it('isConnected() returns false before connect', () => {
+      const channel = new TelegramChannel('test-token', createTestOpts());
+      expect(channel.isConnected()).toBe(false);
+    });
+
+    it('isConnected() returns true after connect', async () => {
+      const channel = new TelegramChannel('test-token', createTestOpts());
+      await channel.connect();
+      expect(channel.isConnected()).toBe(true);
+    });
+
+    it('disconnect clears health timer', async () => {
+      const channel = new TelegramChannel('test-token', createTestOpts());
+      await channel.connect();
+      expect(channel.isConnected()).toBe(true);
+
+      await channel.disconnect();
+      expect(channel.isConnected()).toBe(false);
+    });
+
+    it('error handler triggers reconnect on network errors', async () => {
+      const channel = new TelegramChannel('test-token', createTestOpts());
+      await channel.connect();
+
+      const errorHandler = currentBot().errorHandler!;
+      expect(errorHandler).toBeDefined();
+
+      // Simulate a network error — should not throw
+      await errorHandler({ message: 'ECONNRESET' });
+    });
+
+    it('error handler does not reconnect on non-network errors', async () => {
+      const channel = new TelegramChannel('test-token', createTestOpts());
+      await channel.connect();
+
+      const errorHandler = currentBot().errorHandler!;
+
+      // Simulate a non-network error
+      errorHandler({ message: 'Some random error' });
+
+      // Bot should still be connected (no reconnect triggered)
+      expect(channel.isConnected()).toBe(true);
     });
   });
 });

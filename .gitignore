@@ -25,6 +25,9 @@ groups/global/*
 # Temp files
 .tmp-*
 
+# Project instructions (local per-installation)
+CLAUDE.md
+
 # OS
 .DS_Store
 

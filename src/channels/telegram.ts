@@ -1,9 +1,11 @@
 import https from 'https';
+import path from 'path';
 import { Api, Bot } from 'grammy';
 
 import { ASSISTANT_NAME, TRIGGER_PATTERN } from '../config.js';
 import { readEnvFile } from '../env.js';
 import { logger } from '../logger.js';
+import { transcribeFromUrl } from '../transcription.js';
 import { registerChannel, ChannelOpts } from './registry.js';
 import {
   Channel,
@@ -41,12 +43,19 @@ async function sendTelegramMessage(
   }
 }
 
+// Health check runs every 60s; if idle for 5min and getMe fails, reconnect
+const HEALTH_INTERVAL = 60_000;
+const STALE_THRESHOLD = 300_000;
+
 export class TelegramChannel implements Channel {
   name = 'telegram';
 
   private bot: Bot | null = null;
   private opts: TelegramChannelOpts;
   private botToken: string;
+  private lastActivity: number = Date.now();
+  private healthTimer: ReturnType<typeof setInterval> | null = null;
+  private reconnecting = false;
 
   constructor(botToken: string, opts: TelegramChannelOpts) {
     this.botToken = botToken;
@@ -58,6 +67,12 @@ export class TelegramChannel implements Channel {
       client: {
         baseFetchConfig: { agent: https.globalAgent, compress: true },
       },
+    });
+
+    // Track all incoming updates for health monitoring
+    this.bot.use((_ctx, next) => {
+      this.lastActivity = Date.now();
+      return next();
     });
 
     // Command to get chat ID (useful for registration)
@@ -201,7 +216,56 @@ export class TelegramChannel implements Channel {
 
     this.bot.on('message:photo', (ctx) => storeNonText(ctx, '[Photo]'));
     this.bot.on('message:video', (ctx) => storeNonText(ctx, '[Video]'));
-    this.bot.on('message:voice', (ctx) => storeNonText(ctx, '[Voice message]'));
+    this.bot.on('message:voice', async (ctx) => {
+      const chatJid = `tg:${ctx.chat.id}`;
+      const group = this.opts.registeredGroups()[chatJid];
+      if (!group) return;
+
+      const timestamp = new Date(ctx.message.date * 1000).toISOString();
+      const senderName =
+        ctx.from?.first_name ||
+        ctx.from?.username ||
+        ctx.from?.id?.toString() ||
+        'Unknown';
+      const sender = ctx.from?.id?.toString() || '';
+
+      let content: string;
+      try {
+        const file = await ctx.getFile();
+        if (!file.file_path)
+          throw new Error('No file_path in Telegram response');
+        const url = `https://api.telegram.org/file/bot${this.botToken}/${file.file_path}`;
+        const ext = path.extname(file.file_path) || '.oga';
+        const text = await transcribeFromUrl(url, ext);
+        content = `[Voice: ${text}]`;
+        logger.info(
+          { chatJid, chars: text.length },
+          'Transcribed Telegram voice message',
+        );
+      } catch (err) {
+        logger.error({ chatJid, err }, 'Voice transcription failed');
+        content = '[Voice message - transcription unavailable]';
+      }
+
+      const isGroup =
+        ctx.chat.type === 'group' || ctx.chat.type === 'supergroup';
+      this.opts.onChatMetadata(
+        chatJid,
+        timestamp,
+        undefined,
+        'telegram',
+        isGroup,
+      );
+      this.opts.onMessage(chatJid, {
+        id: ctx.message.message_id.toString(),
+        chat_jid: chatJid,
+        sender,
+        sender_name: senderName,
+        content,
+        timestamp,
+        is_from_me: false,
+      });
+    });
     this.bot.on('message:audio', (ctx) => storeNonText(ctx, '[Audio]'));
     this.bot.on('message:document', (ctx) => {
       const name = ctx.message.document?.file_name || 'file';
@@ -214,9 +278,19 @@ export class TelegramChannel implements Channel {
     this.bot.on('message:location', (ctx) => storeNonText(ctx, '[Location]'));
     this.bot.on('message:contact', (ctx) => storeNonText(ctx, '[Contact]'));
 
-    // Handle errors gracefully
+    // Handle errors — reconnect on network/polling failures
     this.bot.catch((err) => {
-      logger.error({ err: err.message }, 'Telegram bot error');
+      const msg = err.message || '';
+      logger.error({ err: msg }, 'Telegram bot error');
+      if (
+        msg.includes('ETIMEOUT') ||
+        msg.includes('ECONNRESET') ||
+        msg.includes('ECONNREFUSED') ||
+        msg.includes('network') ||
+        msg.includes('409')
+      ) {
+        this.reconnect();
+      }
     });
 
     // Start polling — returns a Promise that resolves when started
@@ -231,6 +305,8 @@ export class TelegramChannel implements Channel {
           console.log(
             `  Send /chatid to the bot to get a chat's registration ID\n`,
           );
+
+          this.startHealthMonitor();
           resolve();
         },
       });
@@ -266,7 +342,7 @@ export class TelegramChannel implements Channel {
   }
 
   isConnected(): boolean {
-    return this.bot !== null;
+    return this.bot !== null && !this.reconnecting;
   }
 
   ownsJid(jid: string): boolean {
@@ -274,6 +350,10 @@ export class TelegramChannel implements Channel {
   }
 
   async disconnect(): Promise<void> {
+    if (this.healthTimer) {
+      clearInterval(this.healthTimer);
+      this.healthTimer = null;
+    }
     if (this.bot) {
       this.bot.stop();
       this.bot = null;
@@ -289,6 +369,59 @@ export class TelegramChannel implements Channel {
     } catch (err) {
       logger.debug({ jid, err }, 'Failed to send Telegram typing indicator');
     }
+  }
+
+  private async checkHealth(): Promise<boolean> {
+    if (!this.bot || this.reconnecting) return true;
+    try {
+      await this.bot.api.getMe();
+      return true;
+    } catch (err) {
+      logger.warn({ err }, 'Telegram health check failed');
+      return false;
+    }
+  }
+
+  private async reconnect(): Promise<void> {
+    if (this.reconnecting) return;
+    this.reconnecting = true;
+    logger.warn('Telegram: connection stale, reconnecting...');
+
+    try {
+      if (this.bot) {
+        this.bot.stop();
+        this.bot = null;
+      }
+
+      await new Promise((r) => setTimeout(r, 2000));
+      await this.connect();
+      logger.info('Telegram: reconnected successfully');
+    } catch (err) {
+      logger.error(
+        { err },
+        'Telegram: reconnection failed, will retry on next health check',
+      );
+    } finally {
+      this.reconnecting = false;
+    }
+  }
+
+  private startHealthMonitor(): void {
+    if (this.healthTimer) clearInterval(this.healthTimer);
+    this.lastActivity = Date.now();
+
+    this.healthTimer = setInterval(async () => {
+      const idleMs = Date.now() - this.lastActivity;
+      if (idleMs < STALE_THRESHOLD) return;
+
+      const healthy = await this.checkHealth();
+      if (!healthy) {
+        await this.reconnect();
+      } else {
+        // API responds but no updates — legitimate idle, connection is fine
+        this.lastActivity = Date.now();
+      }
+    }, HEALTH_INTERVAL);
   }
 }
 
