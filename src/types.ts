@@ -66,6 +66,7 @@ export interface ScheduledTask {
   last_result: string | null;
   status: 'active' | 'paused' | 'completed';
   created_at: string;
+  model?: string; // e.g. 'sonnet', 'opus', 'haiku', or full model ID
 }
 
 export interface TaskRunLog {
