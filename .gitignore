@@ -39,3 +39,6 @@ CLAUDE.md
 .nanoclaw/
 
 agents-sdk-docs
+
+# Build-time staging for the calendar MCP tool (populated by container/build.sh)
+container/tools-staged/

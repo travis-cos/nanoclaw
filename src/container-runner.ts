@@ -200,6 +200,32 @@ function buildVolumeMounts(
     readonly: false,
   });
 
+  // Calendar MCP credentials. The tools/ dir lives next to the nanoclaw repo;
+  // its .env carries the Nextcloud CalDAV credentials. Mounted read-only so
+  // the in-container Python MCP server (`/app/tools/mcp_server.py`) can read
+  // them. If the file is missing we skip the mount and log a warning — the
+  // rest of the agent still works; calendar calls will surface a clean
+  // "missing environment variables" error when invoked.
+  const calEnvHost = path.resolve(
+    projectRoot,
+    '..',
+    'tools',
+    'cal_tool',
+    '.env',
+  );
+  if (fs.existsSync(calEnvHost)) {
+    mounts.push({
+      hostPath: calEnvHost,
+      containerPath: '/run/secrets/cal_tool.env',
+      readonly: true,
+    });
+  } else {
+    logger.warn(
+      { calEnvHost },
+      'Calendar credentials not found — calendar MCP will fail when invoked',
+    );
+  }
+
   // Additional mounts validated against external allowlist (tamper-proof from containers)
   if (group.containerConfig?.additionalMounts) {
     const validatedMounts = validateAdditionalMounts(

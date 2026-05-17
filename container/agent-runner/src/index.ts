@@ -408,7 +408,8 @@ async function runQuery(
         'TeamCreate', 'TeamDelete', 'SendMessage',
         'TodoWrite', 'ToolSearch', 'Skill',
         'NotebookEdit',
-        'mcp__nanoclaw__*'
+        'mcp__nanoclaw__*',
+        ...(fs.existsSync('/app/tools/mcp_server.py') ? ['mcp__tools__*'] : []),
       ],
       model: containerInput.model || undefined,
       env: sdkEnv,
@@ -425,6 +426,16 @@ async function runQuery(
             NANOCLAW_IS_MAIN: containerInput.isMain ? '1' : '0',
           },
         },
+        ...(fs.existsSync('/app/tools/mcp_server.py') ? {
+          tools: {
+            command: '/opt/cal-tool/bin/python',
+            args: ['/app/tools/mcp_server.py'],
+            env: {
+              CAL_CREDENTIALS_FILE: '/run/secrets/cal_tool.env',
+              TZ: process.env.TZ ?? 'UTC',
+            },
+          },
+        } : {}),
       },
       hooks: {
         PreCompact: [{ hooks: [createPreCompactHook(containerInput.assistantName)] }],

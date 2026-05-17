@@ -30,6 +30,8 @@ RUN apt-get update && apt-get install -y \
     tesseract-ocr-deu \
     tesseract-ocr-rus \
     tesseract-ocr-ukr \
+    python3 \
+    python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
 # Set Chromium path for agent-browser
@@ -53,6 +55,13 @@ COPY agent-runner/ ./
 
 # Build TypeScript
 RUN npm run build
+
+# Calendar MCP tool (Python). Lives in /app/tools/, served over stdio
+# by the agent SDK. Credentials are mounted at /run/secrets/cal_tool.env
+# read-only by the host at container start.
+COPY tools-staged/ /app/tools/
+RUN python3 -m venv /opt/cal-tool \
+    && /opt/cal-tool/bin/pip install --no-cache-dir -r /app/tools/requirements.txt
 
 # Create workspace directories
 RUN mkdir -p /workspace/group /workspace/global /workspace/extra /workspace/ipc/messages /workspace/ipc/tasks /workspace/ipc/input
