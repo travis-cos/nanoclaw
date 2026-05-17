@@ -37,7 +37,9 @@ import {
 // Derive tmpBase from the mocked STAGING_DIR
 const tmpBase = path.dirname(path.dirname(STAGING_DIR));
 
-function makeSidecar(overrides: Partial<AttachmentSidecar> = {}): AttachmentSidecar {
+function makeSidecar(
+  overrides: Partial<AttachmentSidecar> = {},
+): AttachmentSidecar {
   return {
     uuid: 'test-uuid-1234',
     originalFilename: 'report.pdf',
@@ -159,19 +161,21 @@ describe('attachment-store', () => {
     it('deletes expired non-kept files', () => {
       const expired = makeSidecar({
         uuid: 'expired-uuid',
-        receivedAt: new Date(Date.now() - STAGING_MAX_AGE_MS - 1000).toISOString(),
+        receivedAt: new Date(
+          Date.now() - STAGING_MAX_AGE_MS - 1000,
+        ).toISOString(),
       });
       writeSidecar(expired);
       fs.writeFileSync(path.join(STAGING_DIR, 'expired-uuid.pdf'), 'old');
 
       const deleted = cleanupStaging();
       expect(deleted).toBe(1);
-      expect(
-        fs.existsSync(path.join(STAGING_DIR, 'expired-uuid.json')),
-      ).toBe(false);
-      expect(
-        fs.existsSync(path.join(STAGING_DIR, 'expired-uuid.pdf')),
-      ).toBe(false);
+      expect(fs.existsSync(path.join(STAGING_DIR, 'expired-uuid.json'))).toBe(
+        false,
+      );
+      expect(fs.existsSync(path.join(STAGING_DIR, 'expired-uuid.pdf'))).toBe(
+        false,
+      );
     });
 
     it('preserves non-expired files', () => {
@@ -181,16 +185,18 @@ describe('attachment-store', () => {
 
       const deleted = cleanupStaging();
       expect(deleted).toBe(0);
-      expect(
-        fs.existsSync(path.join(STAGING_DIR, 'fresh-uuid.json')),
-      ).toBe(true);
+      expect(fs.existsSync(path.join(STAGING_DIR, 'fresh-uuid.json'))).toBe(
+        true,
+      );
     });
 
     it('preserves kept files even if expired', () => {
       const kept = makeSidecar({
         uuid: 'kept-uuid',
         kept: true,
-        receivedAt: new Date(Date.now() - STAGING_MAX_AGE_MS - 1000).toISOString(),
+        receivedAt: new Date(
+          Date.now() - STAGING_MAX_AGE_MS - 1000,
+        ).toISOString(),
       });
       writeSidecar(kept);
       fs.writeFileSync(path.join(STAGING_DIR, 'kept-uuid.pdf'), 'kept');
@@ -204,10 +210,7 @@ describe('attachment-store', () => {
     });
 
     it('handles corrupt sidecar gracefully', () => {
-      fs.writeFileSync(
-        path.join(STAGING_DIR, 'corrupt.json'),
-        'not json{{{',
-      );
+      fs.writeFileSync(path.join(STAGING_DIR, 'corrupt.json'), 'not json{{{');
       expect(cleanupStaging()).toBe(0);
     });
   });
@@ -218,9 +221,9 @@ describe('attachment-store', () => {
 
       const deleted = cleanupOrphanedFiles();
       expect(deleted).toBe(1);
-      expect(
-        fs.existsSync(path.join(STAGING_DIR, 'orphan-uuid.pdf')),
-      ).toBe(false);
+      expect(fs.existsSync(path.join(STAGING_DIR, 'orphan-uuid.pdf'))).toBe(
+        false,
+      );
     });
 
     it('preserves files with matching sidecars', () => {
@@ -229,9 +232,9 @@ describe('attachment-store', () => {
 
       const deleted = cleanupOrphanedFiles();
       expect(deleted).toBe(0);
-      expect(
-        fs.existsSync(path.join(STAGING_DIR, 'valid-uuid.pdf')),
-      ).toBe(true);
+      expect(fs.existsSync(path.join(STAGING_DIR, 'valid-uuid.pdf'))).toBe(
+        true,
+      );
     });
 
     it('ignores .json and .tmp files', () => {

@@ -187,8 +187,7 @@ function findAttachmentFile(dir: string, uuid: string): string | null {
   try {
     const files = fs.readdirSync(dir);
     const match = files.find(
-      (f) =>
-        f.startsWith(uuid) && !f.endsWith('.json') && !f.endsWith('.tmp'),
+      (f) => f.startsWith(uuid) && !f.endsWith('.json') && !f.endsWith('.tmp'),
     );
     return match ? path.join(dir, match) : null;
   } catch {

@@ -719,7 +719,9 @@ describe('TelegramChannel', () => {
           document: { file_name: 'report.pdf', mime_type: 'application/pdf' },
         },
       });
-      ctx.getFile = vi.fn().mockResolvedValue({ file_path: 'documents/report.pdf' });
+      ctx.getFile = vi
+        .fn()
+        .mockResolvedValue({ file_path: 'documents/report.pdf' });
       await triggerMediaMessage('message:document', ctx);
 
       expect(mockDownloadDocument).toHaveBeenCalled();
@@ -728,7 +730,9 @@ describe('TelegramChannel', () => {
       expect(opts.onMessage).toHaveBeenCalledWith(
         'tg:100200300',
         expect.objectContaining({
-          content: expect.stringContaining('[Document: report.pdf | uuid: test-uuid-123 | 3 pages | pdftotext]'),
+          content: expect.stringContaining(
+            '[Document: report.pdf | uuid: test-uuid-123 | 3 pages | pdftotext]',
+          ),
         }),
       );
     });
@@ -745,7 +749,9 @@ describe('TelegramChannel', () => {
           document: { file_name: 'bad.pdf', mime_type: 'application/pdf' },
         },
       });
-      ctx.getFile = vi.fn().mockResolvedValue({ file_path: 'documents/bad.pdf' });
+      ctx.getFile = vi
+        .fn()
+        .mockResolvedValue({ file_path: 'documents/bad.pdf' });
       await triggerMediaMessage('message:document', ctx);
 
       expect(opts.onMessage).toHaveBeenCalledWith(

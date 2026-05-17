@@ -80,7 +80,11 @@ describe('document-extraction', () => {
       mockExecFile.mockImplementation(
         (_cmd: string, _args: string[], _opts: any, cb: any) => {
           // 3 pages, 150 chars total = 50 chars/page = exactly at threshold
-          cb(null, 'A'.repeat(50) + '\f' + 'B'.repeat(50) + '\f' + 'C'.repeat(50), '');
+          cb(
+            null,
+            'A'.repeat(50) + '\f' + 'B'.repeat(50) + '\f' + 'C'.repeat(50),
+            '',
+          );
         },
       );
 
@@ -213,13 +217,11 @@ describe('document-extraction', () => {
     it('reads file content', async () => {
       (fs.statSync as any).mockReturnValue({ size: 100 });
       (fs.openSync as any).mockReturnValue(42);
-      (fs.readSync as any).mockImplementation(
-        (_fd: number, buf: Buffer) => {
-          const content = Buffer.from('Plain text content');
-          content.copy(buf);
-          return content.length;
-        },
-      );
+      (fs.readSync as any).mockImplementation((_fd: number, buf: Buffer) => {
+        const content = Buffer.from('Plain text content');
+        content.copy(buf);
+        return content.length;
+      });
       (fs.closeSync as any).mockReturnValue(undefined);
 
       const extractor = new PlainTextExtractor();
@@ -235,13 +237,11 @@ describe('document-extraction', () => {
     it('uses PlainTextExtractor for text/plain', async () => {
       (fs.statSync as any).mockReturnValue({ size: 5 });
       (fs.openSync as any).mockReturnValue(42);
-      (fs.readSync as any).mockImplementation(
-        (_fd: number, buf: Buffer) => {
-          const content = Buffer.from('hello');
-          content.copy(buf);
-          return content.length;
-        },
-      );
+      (fs.readSync as any).mockImplementation((_fd: number, buf: Buffer) => {
+        const content = Buffer.from('hello');
+        content.copy(buf);
+        return content.length;
+      });
       (fs.closeSync as any).mockReturnValue(undefined);
 
       const result = await extractDocumentText('/tmp/test.txt', 'text/plain');

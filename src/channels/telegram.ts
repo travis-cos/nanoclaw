@@ -307,7 +307,8 @@ export class TelegramChannel implements Channel {
         if (!file.file_path)
           throw new Error('No file_path in Telegram response');
         const url = `https://api.telegram.org/file/bot${this.botToken}/${file.file_path}`;
-        const ext = path.extname(file.file_path) || path.extname(filename) || '.bin';
+        const ext =
+          path.extname(file.file_path) || path.extname(filename) || '.bin';
 
         const dl = await downloadDocument(url, STAGING_DIR, ext);
         const resolvedMime =
@@ -332,7 +333,12 @@ export class TelegramChannel implements Channel {
           result.pageCount !== undefined ? ` | ${result.pageCount} pages` : '';
         content = `[Document: ${filename} | uuid: ${dl.uuid}${pageInfo} | ${result.method}]\n\n${result.text}`;
         logger.info(
-          { chatJid, uuid: dl.uuid, method: result.method, chars: result.text.length },
+          {
+            chatJid,
+            uuid: dl.uuid,
+            method: result.method,
+            chars: result.text.length,
+          },
           'Extracted Telegram document',
         );
       } catch (err) {

@@ -63,10 +63,7 @@ export function downloadDocument(
       }
 
       // Early reject on Content-Length
-      const contentLength = parseInt(
-        res.headers['content-length'] || '0',
-        10,
-      );
+      const contentLength = parseInt(res.headers['content-length'] || '0', 10);
       if (contentLength > MAX_DOCUMENT_SIZE) {
         cleanup(new Error(`File too large: ${contentLength} bytes`));
         res.resume();

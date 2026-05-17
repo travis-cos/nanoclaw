@@ -162,7 +162,11 @@ describe('downloadDocument', () => {
     });
 
     try {
-      await downloadDocument('https://example.com/fail.pdf', stagingDir, '.pdf');
+      await downloadDocument(
+        'https://example.com/fail.pdf',
+        stagingDir,
+        '.pdf',
+      );
     } catch {
       // expected
     }
