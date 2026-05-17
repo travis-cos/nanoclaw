@@ -341,8 +341,8 @@ describe('document-extraction', () => {
 
   describe('constants', () => {
     it('exports expected values', () => {
-      expect(EXTRACTION_TIMEOUT_MS).toBe(120_000);
-      expect(MAX_EXTRACTED_CHARS).toBe(100_000);
+      expect(EXTRACTION_TIMEOUT_MS).toBe(180_000);
+      expect(MAX_EXTRACTED_CHARS).toBe(200_000);
       expect(MIN_CHARS_PER_PAGE).toBe(50);
     });
   });
