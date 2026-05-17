@@ -12,6 +12,7 @@ vi.mock('../env.js', () => ({ readEnvFile: vi.fn(() => ({})) }));
 vi.mock('../config.js', () => ({
   ASSISTANT_NAME: 'Andy',
   TRIGGER_PATTERN: /^@Andy\b/i,
+  DATA_DIR: '/tmp/nanoclaw-test-data',
 }));
 
 // Mock logger
@@ -28,6 +29,21 @@ vi.mock('../logger.js', () => ({
 const mockTranscribeFromUrl = vi.fn();
 vi.mock('../transcription.js', () => ({
   transcribeFromUrl: (...args: any[]) => mockTranscribeFromUrl(...args),
+}));
+
+// Mock attachment/document modules
+const mockDownloadDocument = vi.fn();
+const mockExtractDocumentText = vi.fn();
+const mockWriteSidecar = vi.fn();
+vi.mock('../attachment-store.js', () => ({
+  STAGING_DIR: '/tmp/nanoclaw-test-data/attachments/staging',
+  writeSidecar: (...args: any[]) => mockWriteSidecar(...args),
+}));
+vi.mock('../document-downloader.js', () => ({
+  downloadDocument: (...args: any[]) => mockDownloadDocument(...args),
+}));
+vi.mock('../document-extraction.js', () => ({
+  extractDocumentText: (...args: any[]) => mockExtractDocumentText(...args),
 }));
 
 // --- Grammy mock ---
@@ -169,6 +185,7 @@ function createMediaCtx(overrides: {
       ...(overrides.extra || {}),
     },
     me: { username: 'andy_ai_bot' },
+    getFile: vi.fn().mockResolvedValue({ file_path: 'documents/file.pdf' }),
   };
 }
 
@@ -680,19 +697,82 @@ describe('TelegramChannel', () => {
       );
     });
 
-    it('stores document with filename', async () => {
+    it('extracts supported PDF documents', async () => {
+      const opts = createTestOpts();
+      const channel = new TelegramChannel('test-token', opts);
+      await channel.connect();
+
+      mockDownloadDocument.mockResolvedValue({
+        localPath: '/tmp/abc.pdf',
+        uuid: 'test-uuid-123',
+        sizeBytes: 1024,
+      });
+      mockExtractDocumentText.mockResolvedValue({
+        text: 'Extracted PDF text',
+        pageCount: 3,
+        method: 'pdftotext',
+        truncated: false,
+      });
+
+      const ctx = createMediaCtx({
+        extra: {
+          document: { file_name: 'report.pdf', mime_type: 'application/pdf' },
+        },
+      });
+      ctx.getFile = vi.fn().mockResolvedValue({ file_path: 'documents/report.pdf' });
+      await triggerMediaMessage('message:document', ctx);
+
+      expect(mockDownloadDocument).toHaveBeenCalled();
+      expect(mockExtractDocumentText).toHaveBeenCalled();
+      expect(mockWriteSidecar).toHaveBeenCalled();
+      expect(opts.onMessage).toHaveBeenCalledWith(
+        'tg:100200300',
+        expect.objectContaining({
+          content: expect.stringContaining('[Document: report.pdf | uuid: test-uuid-123 | 3 pages | pdftotext]'),
+        }),
+      );
+    });
+
+    it('falls back to placeholder on extraction failure', async () => {
+      const opts = createTestOpts();
+      const channel = new TelegramChannel('test-token', opts);
+      await channel.connect();
+
+      mockDownloadDocument.mockRejectedValue(new Error('download failed'));
+
+      const ctx = createMediaCtx({
+        extra: {
+          document: { file_name: 'bad.pdf', mime_type: 'application/pdf' },
+        },
+      });
+      ctx.getFile = vi.fn().mockResolvedValue({ file_path: 'documents/bad.pdf' });
+      await triggerMediaMessage('message:document', ctx);
+
+      expect(opts.onMessage).toHaveBeenCalledWith(
+        'tg:100200300',
+        expect.objectContaining({
+          content: '[Document: bad.pdf — extraction failed]',
+        }),
+      );
+    });
+
+    it('stores unsupported document formats with placeholder', async () => {
       const opts = createTestOpts();
       const channel = new TelegramChannel('test-token', opts);
       await channel.connect();
 
       const ctx = createMediaCtx({
-        extra: { document: { file_name: 'report.pdf' } },
+        extra: {
+          document: { file_name: 'archive.zip', mime_type: 'application/zip' },
+        },
       });
       await triggerMediaMessage('message:document', ctx);
 
       expect(opts.onMessage).toHaveBeenCalledWith(
         'tg:100200300',
-        expect.objectContaining({ content: '[Document: report.pdf]' }),
+        expect.objectContaining({
+          content: '[Document: archive.zip — unsupported format]',
+        }),
       );
     });
 
@@ -706,7 +786,9 @@ describe('TelegramChannel', () => {
 
       expect(opts.onMessage).toHaveBeenCalledWith(
         'tg:100200300',
-        expect.objectContaining({ content: '[Document: file]' }),
+        expect.objectContaining({
+          content: '[Document: file — unsupported format]',
+        }),
       );
     });
 

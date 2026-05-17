@@ -24,6 +24,12 @@ RUN apt-get update && apt-get install -y \
     libxshmfence1 \
     curl \
     git \
+    poppler-utils \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    tesseract-ocr-deu \
+    tesseract-ocr-rus \
+    tesseract-ocr-ukr \
     && rm -rf /var/lib/apt/lists/*
 
 # Set Chromium path for agent-browser

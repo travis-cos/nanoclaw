@@ -298,6 +298,28 @@ server.tool(
 );
 
 server.tool(
+  'keep_attachment',
+  'Keep a document attachment permanently instead of auto-deleting after 24 hours. Use the UUID shown in the [Document: ... | uuid: xxx | ...] metadata.',
+  {
+    uuid: z.string().describe('The UUID of the attachment to keep (from document metadata)'),
+  },
+  async (args) => {
+    const data = {
+      type: 'keep_attachment',
+      uuid: args.uuid,
+      groupFolder,
+      timestamp: new Date().toISOString(),
+    };
+
+    writeIpcFile(TASKS_DIR, data);
+
+    return {
+      content: [{ type: 'text' as const, text: `Keep requested for attachment ${args.uuid}.` }],
+    };
+  },
+);
+
+server.tool(
   'register_group',
   `Register a new chat/group so the agent can respond to messages there. Main group only.
 

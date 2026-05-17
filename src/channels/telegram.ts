@@ -2,7 +2,10 @@ import https from 'https';
 import path from 'path';
 import { Api, Bot } from 'grammy';
 
+import { STAGING_DIR, writeSidecar } from '../attachment-store.js';
 import { ASSISTANT_NAME, TRIGGER_PATTERN } from '../config.js';
+import { downloadDocument } from '../document-downloader.js';
+import { extractDocumentText } from '../document-extraction.js';
 import { readEnvFile } from '../env.js';
 import { logger } from '../logger.js';
 import { transcribeFromUrl } from '../transcription.js';
@@ -13,6 +16,15 @@ import {
   OnInboundMessage,
   RegisteredGroup,
 } from '../types.js';
+
+// MIME/extension allowlist for document extraction (v1: PDF + plain text)
+const SUPPORTED_MIME_TYPES = new Set(['application/pdf', 'text/plain']);
+const SUPPORTED_EXTENSIONS = new Set(['.pdf', '.txt']);
+
+function isSupportedDocument(mimeType: string, filename: string): boolean {
+  if (SUPPORTED_MIME_TYPES.has(mimeType)) return true;
+  return SUPPORTED_EXTENSIONS.has(path.extname(filename).toLowerCase());
+}
 
 export interface TelegramChannelOpts {
   onMessage: OnInboundMessage;
@@ -267,9 +279,86 @@ export class TelegramChannel implements Channel {
       });
     });
     this.bot.on('message:audio', (ctx) => storeNonText(ctx, '[Audio]'));
-    this.bot.on('message:document', (ctx) => {
-      const name = ctx.message.document?.file_name || 'file';
-      storeNonText(ctx, `[Document: ${name}]`);
+    this.bot.on('message:document', async (ctx) => {
+      const chatJid = `tg:${ctx.chat.id}`;
+      const group = this.opts.registeredGroups()[chatJid];
+      if (!group) return;
+
+      const doc = ctx.message.document;
+      const filename = doc?.file_name || 'file';
+      const mimeType = doc?.mime_type || '';
+
+      if (!isSupportedDocument(mimeType, filename)) {
+        storeNonText(ctx, `[Document: ${filename} — unsupported format]`);
+        return;
+      }
+
+      const timestamp = new Date(ctx.message.date * 1000).toISOString();
+      const senderName =
+        ctx.from?.first_name ||
+        ctx.from?.username ||
+        ctx.from?.id?.toString() ||
+        'Unknown';
+      const sender = ctx.from?.id?.toString() || '';
+
+      let content: string;
+      try {
+        const file = await ctx.getFile();
+        if (!file.file_path)
+          throw new Error('No file_path in Telegram response');
+        const url = `https://api.telegram.org/file/bot${this.botToken}/${file.file_path}`;
+        const ext = path.extname(file.file_path) || path.extname(filename) || '.bin';
+
+        const dl = await downloadDocument(url, STAGING_DIR, ext);
+        const resolvedMime =
+          mimeType || (ext === '.txt' ? 'text/plain' : 'application/pdf');
+        const result = await extractDocumentText(dl.localPath, resolvedMime);
+
+        writeSidecar({
+          uuid: dl.uuid,
+          originalFilename: filename,
+          mimeType: resolvedMime,
+          sizeBytes: dl.sizeBytes,
+          chatJid,
+          senderName,
+          receivedAt: timestamp,
+          extractionMethod: result.method,
+          extractedChars: result.text.length,
+          truncated: result.truncated,
+          kept: false,
+        });
+
+        const pageInfo =
+          result.pageCount !== undefined ? ` | ${result.pageCount} pages` : '';
+        content = `[Document: ${filename} | uuid: ${dl.uuid}${pageInfo} | ${result.method}]\n\n${result.text}`;
+        logger.info(
+          { chatJid, uuid: dl.uuid, method: result.method, chars: result.text.length },
+          'Extracted Telegram document',
+        );
+      } catch (err) {
+        logger.error({ chatJid, filename, err }, 'Document extraction failed');
+        content = `[Document: ${filename} — extraction failed]`;
+      }
+
+      const caption = ctx.message.caption ? `\n${ctx.message.caption}` : '';
+      const isGroup =
+        ctx.chat.type === 'group' || ctx.chat.type === 'supergroup';
+      this.opts.onChatMetadata(
+        chatJid,
+        timestamp,
+        undefined,
+        'telegram',
+        isGroup,
+      );
+      this.opts.onMessage(chatJid, {
+        id: ctx.message.message_id.toString(),
+        chat_jid: chatJid,
+        sender,
+        sender_name: senderName,
+        content: content + caption,
+        timestamp,
+        is_from_me: false,
+      });
     });
     this.bot.on('message:sticker', (ctx) => {
       const emoji = ctx.message.sticker?.emoji || '';

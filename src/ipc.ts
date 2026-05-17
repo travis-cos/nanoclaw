@@ -3,6 +3,7 @@ import path from 'path';
 
 import { CronExpressionParser } from 'cron-parser';
 
+import { keepAttachment, readSidecar } from './attachment-store.js';
 import { DATA_DIR, IPC_POLL_INTERVAL, TIMEZONE } from './config.js';
 import { AvailableGroup } from './container-runner.js';
 import { createTask, deleteTask, getTaskById, updateTask } from './db.js';
@@ -166,6 +167,8 @@ export async function processTaskIpc(
     groupFolder?: string;
     chatJid?: string;
     targetJid?: string;
+    // For keep_attachment
+    uuid?: string;
     // For register_group
     jid?: string;
     name?: string;
@@ -454,6 +457,40 @@ export async function processTaskIpc(
           { data },
           'Invalid register_group request - missing required fields',
         );
+      }
+      break;
+
+    case 'keep_attachment':
+      if (data.uuid && typeof data.uuid === 'string') {
+        const sidecar = readSidecar(data.uuid);
+        if (!sidecar) {
+          logger.warn(
+            { uuid: data.uuid },
+            'keep_attachment: sidecar not found',
+          );
+          break;
+        }
+        // Authorization: source group must own the attachment's chat, or be main
+        const ownerGroup = registeredGroups[sidecar.chatJid];
+        if (!isMain && (!ownerGroup || ownerGroup.folder !== sourceGroup)) {
+          logger.warn(
+            { uuid: data.uuid, sourceGroup },
+            'Unauthorized keep_attachment attempt blocked',
+          );
+          break;
+        }
+        const keepResult = keepAttachment(data.uuid);
+        if (keepResult.ok) {
+          logger.info(
+            { uuid: data.uuid, sourceGroup },
+            'Attachment kept via IPC',
+          );
+        } else {
+          logger.warn(
+            { uuid: data.uuid, error: keepResult.error },
+            'Failed to keep attachment',
+          );
+        }
       }
       break;
 

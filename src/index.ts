@@ -2,6 +2,12 @@ import fs from 'fs';
 import path from 'path';
 
 import {
+  cleanupOrphanedFiles,
+  cleanupStaging,
+  CLEANUP_HOUR,
+  ensureAttachmentDirs,
+} from './attachment-store.js';
+import {
   ASSISTANT_NAME,
   CREDENTIAL_PROXY_PORT,
   IDLE_TIMEOUT,
@@ -56,6 +62,7 @@ import {
   loadSenderAllowlist,
   shouldDropMessage,
 } from './sender-allowlist.js';
+import { validateExtractionTools } from './document-extraction.js';
 import { startSchedulerLoop } from './task-scheduler.js';
 import { Channel, NewMessage, RegisteredGroup } from './types.js';
 import { logger } from './logger.js';
@@ -690,6 +697,30 @@ async function main(): Promise<void> {
       }
     },
   });
+  // Attachment subsystem: dirs, orphan cleanup, tool validation, daily cleanup
+  ensureAttachmentDirs();
+  cleanupOrphanedFiles();
+  await validateExtractionTools();
+
+  const scheduleAttachmentCleanup = () => {
+    const now = new Date();
+    const next = new Date(now);
+    next.setHours(CLEANUP_HOUR, 0, 0, 0);
+    if (next <= now) next.setDate(next.getDate() + 1);
+    const delay = next.getTime() - now.getTime();
+    setTimeout(() => {
+      try {
+        const deleted = cleanupStaging();
+        if (deleted > 0)
+          logger.info({ deleted }, 'Attachment staging cleanup complete');
+      } catch (err) {
+        logger.error({ err }, 'Attachment cleanup failed, will retry tomorrow');
+      }
+      scheduleAttachmentCleanup();
+    }, delay);
+  };
+  scheduleAttachmentCleanup();
+
   queue.setProcessMessagesFn(processGroupMessages);
   recoverPendingMessages();
   startMessageLoop().catch((err) => {
