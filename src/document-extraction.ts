@@ -25,6 +25,16 @@ export interface ExtractionResult {
   truncated: boolean;
 }
 
+/**
+ * MIME types that PlainTextExtractor can handle as a direct UTF-8 read.
+ * Markdown variants are included — they are plain text with formatting conventions.
+ */
+export const PLAIN_TEXT_MIME_TYPES = [
+  'text/plain',
+  'text/markdown',
+  'text/x-markdown',
+] as const;
+
 /** Track which tools are available (set by validateExtractionTools). */
 let toolsAvailable = { pdftotext: false, tesseract: false };
 
@@ -103,7 +113,7 @@ export class PdfOcrExtractor implements TextExtractor {
 
 /** Extract text from plain text files by direct read. */
 export class PlainTextExtractor implements TextExtractor {
-  supportedMimeTypes = ['text/plain'];
+  supportedMimeTypes = [...PLAIN_TEXT_MIME_TYPES];
 
   async extract(filePath: string): Promise<ExtractionResult> {
     const stat = fs.statSync(filePath);
@@ -125,7 +135,7 @@ export async function extractDocumentText(
   filePath: string,
   mimeType: string,
 ): Promise<ExtractionResult> {
-  if (mimeType === 'text/plain') {
+  if ((PLAIN_TEXT_MIME_TYPES as readonly string[]).includes(mimeType)) {
     return new PlainTextExtractor().extract(filePath);
   }
 

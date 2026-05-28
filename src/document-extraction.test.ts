@@ -214,6 +214,17 @@ describe('document-extraction', () => {
   });
 
   describe('PlainTextExtractor', () => {
+    it('advertises plain text and markdown MIME types', () => {
+      const extractor = new PlainTextExtractor();
+      expect(extractor.supportedMimeTypes).toEqual(
+        expect.arrayContaining([
+          'text/plain',
+          'text/markdown',
+          'text/x-markdown',
+        ]),
+      );
+    });
+
     it('reads file content', async () => {
       (fs.statSync as any).mockReturnValue({ size: 100 });
       (fs.openSync as any).mockReturnValue(42);
@@ -247,6 +258,25 @@ describe('document-extraction', () => {
       const result = await extractDocumentText('/tmp/test.txt', 'text/plain');
       expect(result.method).toBe('direct-read');
     });
+
+    it.each(['text/markdown', 'text/x-markdown'])(
+      'uses PlainTextExtractor for %s',
+      async (mime) => {
+        const md = '# Heading';
+        (fs.statSync as any).mockReturnValue({ size: md.length });
+        (fs.openSync as any).mockReturnValue(42);
+        (fs.readSync as any).mockImplementation((_fd: number, buf: Buffer) => {
+          const content = Buffer.from(md);
+          content.copy(buf);
+          return content.length;
+        });
+        (fs.closeSync as any).mockReturnValue(undefined);
+
+        const result = await extractDocumentText('/tmp/notes.md', mime);
+        expect(result.method).toBe('direct-read');
+        expect(result.text).toBe(md);
+      },
+    );
 
     it('uses PdfTextExtractor for text-based PDFs', async () => {
       // classify → text, then extract

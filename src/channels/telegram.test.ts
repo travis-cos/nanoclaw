@@ -1,3 +1,5 @@
+import path from 'path';
+
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 
 // --- Mocks ---
@@ -761,6 +763,66 @@ describe('TelegramChannel', () => {
         }),
       );
     });
+
+    it.each([
+      {
+        mime: 'text/markdown',
+        filename: 'notes.md',
+        expectedMime: 'text/markdown',
+      },
+      {
+        mime: 'text/x-markdown',
+        filename: 'notes.md',
+        expectedMime: 'text/x-markdown',
+      },
+      { mime: '', filename: 'notes.md', expectedMime: 'text/markdown' },
+      { mime: '', filename: 'notes.markdown', expectedMime: 'text/markdown' },
+    ])(
+      'extracts markdown documents (mime=$mime, file=$filename)',
+      async ({ mime, filename, expectedMime }) => {
+        const opts = createTestOpts();
+        const channel = new TelegramChannel('test-token', opts);
+        await channel.connect();
+
+        mockDownloadDocument.mockResolvedValue({
+          localPath: `/tmp/abc${path.extname(filename)}`,
+          uuid: 'md-uuid-456',
+          sizeBytes: 64,
+        });
+        mockExtractDocumentText.mockResolvedValue({
+          text: '# Heading\n\nbody',
+          method: 'direct-read',
+          truncated: false,
+        });
+
+        const ctx = createMediaCtx({
+          extra: {
+            document: { file_name: filename, mime_type: mime },
+          },
+        });
+        ctx.getFile = vi
+          .fn()
+          .mockResolvedValue({ file_path: `documents/${filename}` });
+        await triggerMediaMessage('message:document', ctx);
+
+        expect(mockDownloadDocument).toHaveBeenCalled();
+        expect(mockExtractDocumentText).toHaveBeenCalledWith(
+          expect.any(String),
+          expectedMime,
+        );
+        expect(mockWriteSidecar).toHaveBeenCalledWith(
+          expect.objectContaining({ mimeType: expectedMime }),
+        );
+        expect(opts.onMessage).toHaveBeenCalledWith(
+          'tg:100200300',
+          expect.objectContaining({
+            content: expect.stringContaining(
+              `[Document: ${filename} | uuid: md-uuid-456 | direct-read]`,
+            ),
+          }),
+        );
+      },
+    );
 
     it('stores unsupported document formats with placeholder', async () => {
       const opts = createTestOpts();

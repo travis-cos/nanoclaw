@@ -17,13 +17,30 @@ import {
   RegisteredGroup,
 } from '../types.js';
 
-// MIME/extension allowlist for document extraction (v1: PDF + plain text)
-const SUPPORTED_MIME_TYPES = new Set(['application/pdf', 'text/plain']);
-const SUPPORTED_EXTENSIONS = new Set(['.pdf', '.txt']);
+// MIME/extension allowlist for document extraction (PDF + plain-text family).
+const SUPPORTED_MIME_TYPES = new Set([
+  'application/pdf',
+  'text/plain',
+  'text/markdown',
+  'text/x-markdown',
+]);
+const SUPPORTED_EXTENSIONS = new Set(['.pdf', '.txt', '.md', '.markdown']);
+
+const EXTENSION_TO_MIME: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain',
+  '.md': 'text/markdown',
+  '.markdown': 'text/markdown',
+};
 
 function isSupportedDocument(mimeType: string, filename: string): boolean {
   if (SUPPORTED_MIME_TYPES.has(mimeType)) return true;
   return SUPPORTED_EXTENSIONS.has(path.extname(filename).toLowerCase());
+}
+
+function resolveMimeType(mimeType: string, ext: string): string {
+  if (mimeType) return mimeType;
+  return EXTENSION_TO_MIME[ext.toLowerCase()] || 'application/pdf';
 }
 
 export interface TelegramChannelOpts {
@@ -311,8 +328,7 @@ export class TelegramChannel implements Channel {
           path.extname(file.file_path) || path.extname(filename) || '.bin';
 
         const dl = await downloadDocument(url, STAGING_DIR, ext);
-        const resolvedMime =
-          mimeType || (ext === '.txt' ? 'text/plain' : 'application/pdf');
+        const resolvedMime = resolveMimeType(mimeType, ext);
         const result = await extractDocumentText(dl.localPath, resolvedMime);
 
         writeSidecar({
