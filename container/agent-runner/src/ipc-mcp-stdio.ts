@@ -10,6 +10,7 @@ import { z } from 'zod';
 import fs from 'fs';
 import path from 'path';
 import { CronExpressionParser } from 'cron-parser';
+import { describeDate, getNow } from './datetime.js';
 
 const IPC_DIR = '/workspace/ipc';
 const MESSAGES_DIR = path.join(IPC_DIR, 'messages');
@@ -59,6 +60,24 @@ server.tool(
     writeIpcFile(MESSAGES_DIR, data);
 
     return { content: [{ type: 'text' as const, text: 'Message sent.' }] };
+  },
+);
+
+server.tool(
+  'get_datetime',
+  'Get the current local date, time, weekday and ISO week, or the weekday and ISO week of a given date. Use this instead of working out a weekday yourself.',
+  {
+    date: z.string().optional().describe('Optional date as YYYY-MM-DD. Omit for the current date and time.'),
+  },
+  async (args) => {
+    const info = args.date === undefined ? getNow() : describeDate(args.date);
+    if (!info) {
+      return {
+        content: [{ type: 'text' as const, text: `Invalid date: "${args.date}". Use a real calendar date as YYYY-MM-DD.` }],
+        isError: true,
+      };
+    }
+    return { content: [{ type: 'text' as const, text: JSON.stringify(info) }] };
   },
 );
 

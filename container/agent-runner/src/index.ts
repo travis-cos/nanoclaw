@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import { query, HookCallback, PreCompactHookInput } from '@anthropic-ai/claude-agent-sdk';
 import { fileURLToPath } from 'url';
+import { formatDateStamp } from './datetime.js';
 
 interface ContainerInput {
   prompt: string;
@@ -424,6 +425,7 @@ async function runQuery(
             NANOCLAW_CHAT_JID: containerInput.chatJid,
             NANOCLAW_GROUP_FOLDER: containerInput.groupFolder,
             NANOCLAW_IS_MAIN: containerInput.isMain ? '1' : '0',
+            TZ: process.env.TZ ?? 'UTC',
           },
         },
         ...(fs.existsSync('/app/tools/mcp_server.py') ? {
@@ -510,7 +512,7 @@ async function main(): Promise<void> {
   // Build initial prompt (drain any pending IPC messages too)
   let prompt = containerInput.prompt;
   if (containerInput.isScheduledTask) {
-    prompt = `[SCHEDULED TASK - The following message was sent automatically and is not coming directly from the user or group.]\n\n${prompt}`;
+    prompt = `[SCHEDULED TASK - The following message was sent automatically and is not coming directly from the user or group.]\n${formatDateStamp()}\n\n${prompt}`;
   }
   const pending = drainIpcInput();
   if (pending.length > 0) {
