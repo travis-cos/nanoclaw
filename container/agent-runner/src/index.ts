@@ -411,7 +411,7 @@ async function runQuery(
         'mcp__nanoclaw__*',
         ...(fs.existsSync('/app/tools/mcp_server.py') ? ['mcp__tools__*'] : []),
       ],
-      model: containerInput.model || undefined,
+      model: containerInput.model || 'claude-opus-5-5',
       env: sdkEnv,
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
