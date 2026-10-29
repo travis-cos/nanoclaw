@@ -226,6 +226,42 @@ function buildVolumeMounts(
     );
   }
 
+  // OpenProject MCP bearer token. The server itself runs on the host
+  // (systemd unit openproject-mcp); the agent-runner reads this file to
+  // build the Authorization header. Missing file → server not registered.
+  const openprojectEnvHost = path.resolve(
+    projectRoot,
+    '..',
+    'tools',
+    'openproject',
+    '.env',
+  );
+  if (fs.existsSync(openprojectEnvHost)) {
+    mounts.push({
+      hostPath: openprojectEnvHost,
+      containerPath: '/run/secrets/openproject-mcp.env',
+      readonly: true,
+    });
+  } else {
+    logger.warn(
+      { openprojectEnvHost },
+      'OpenProject MCP credentials not found — OpenProject tools will be absent',
+    );
+  }
+
+  // File exchange with the host-side OpenProject MCP (attachment upload and
+  // download). Mounted at the same absolute path the systemd service sees, so
+  // a path Graves passes to an attachment tool resolves identically on both
+  // sides. Lives outside /home because the service runs with ProtectHome=true.
+  const exchangeDir = '/srv/cos-exchange';
+  if (fs.existsSync(exchangeDir)) {
+    mounts.push({
+      hostPath: exchangeDir,
+      containerPath: exchangeDir,
+      readonly: false,
+    });
+  }
+
   // Additional mounts validated against external allowlist (tamper-proof from containers)
   if (group.containerConfig?.additionalMounts) {
     const validatedMounts = validateAdditionalMounts(

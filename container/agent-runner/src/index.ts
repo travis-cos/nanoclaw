@@ -119,6 +119,24 @@ function log(message: string): void {
   console.error(`[agent-runner] ${message}`);
 }
 
+/** Parse a KEY=VALUE secrets file mounted by the host. Missing file → {}. */
+function readSecretFile(filePath: string): Record<string, string> {
+  try {
+    return Object.fromEntries(
+      fs.readFileSync(filePath, 'utf8')
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line && !line.startsWith('#') && line.includes('='))
+        .map(line => {
+          const i = line.indexOf('=');
+          return [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+        }),
+    );
+  } catch {
+    return {};
+  }
+}
+
 function getSessionSummary(sessionId: string, transcriptPath: string): string | null {
   const projectDir = path.dirname(transcriptPath);
   const indexPath = path.join(projectDir, 'sessions-index.json');
@@ -391,6 +409,12 @@ async function runQuery(
     log(`Additional directories: ${extraDirs.join(', ')}`);
   }
 
+  // OpenProject MCP runs on the host; the bearer token is mounted read-only.
+  const openproject = readSecretFile('/run/secrets/openproject-mcp.env');
+  if (!openproject.OPENPROJECT_MCP_TOKEN) {
+    log('OpenProject MCP credentials not mounted — server not registered');
+  }
+
   for await (const message of query({
     prompt: stream,
     options: {
@@ -411,6 +435,7 @@ async function runQuery(
         'NotebookEdit',
         'mcp__nanoclaw__*',
         ...(fs.existsSync('/app/tools/mcp_server.py') ? ['mcp__tools__*'] : []),
+        ...(openproject.OPENPROJECT_MCP_TOKEN ? ['mcp__openproject__*'] : []),
       ],
       model: containerInput.model || 'claude-opus-5-5',
       env: sdkEnv,
@@ -436,6 +461,13 @@ async function runQuery(
               CAL_CREDENTIALS_FILE: '/run/secrets/cal_tool.env',
               TZ: process.env.TZ ?? 'UTC',
             },
+          },
+        } : {}),
+        ...(openproject.OPENPROJECT_MCP_TOKEN ? {
+          openproject: {
+            type: 'http' as const,
+            url: openproject.OPENPROJECT_MCP_URL || 'http://host.docker.internal:8711/mcp',
+            headers: { Authorization: `Bearer ${openproject.OPENPROJECT_MCP_TOKEN}` },
           },
         } : {}),
       },
